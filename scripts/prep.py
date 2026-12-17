@@ -124,11 +124,11 @@ def write(gdf, name, simplify=0.0):
     print(f"  wrote {name} ({os.path.getsize(path)//1024} KB)")
 
 print("writing web layers…")
-write(dac, "dac.geojson", 0.0008)
-write(peja, "peja.geojson", 0.0006)
-write(counties, "counties.geojson", 0.001)
-write(boroughs, "boroughs.geojson", 0.0005)
-write(municipal, "municipal.geojson", 0.0008)
+write(dac, "dac.geojson", 0)
+write(peja, "peja.geojson", 0)
+write(counties, "counties.geojson", 0)
+write(boroughs, "boroughs.geojson", 0)
+write(municipal, "municipal.geojson", 0)
 
 print("writing server lookup tables…")
 with open(os.path.join(LOOK, "dac.pkl"), "wb") as f:

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Build the static GitHub Pages version in docs/.
 
-Trims attributes, rounds coordinates to 5 decimals (~1 m), and writes the
-GeoJSON the browser loads directly. No server, no API.
+Geometry is simplified with mapshaper so that shared borders between adjacent
+census units stay identical — plain shapely `simplify()` thins each polygon
+independently and produces slivers and gaps along every shared edge.
+
+Coordinates are rounded inside mapshaper (precision=0.00001, ~1 m), which is
+also topology-safe.
 """
-import json, os, shutil
+import json, os, subprocess, tempfile
 import geopandas as gpd
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,41 +30,39 @@ MUNI_FIELDS = ["name", "kind", "label", "county", "geoid"]
 CTY_FIELDS = ["name", "geoid", "kind", "borough"]
 
 
-def round_coords(obj, nd=5):
-    if isinstance(obj, (int, float)):
-        return round(obj, nd)
-    if isinstance(obj, list):
-        return [round_coords(x, nd) for x in obj]
-    return obj
-
-
-def tidy_value(v):
-    if isinstance(v, float):
-        return round(v, 4)
-    return v
-
-
-def write(src, name, fields):
-    g = gpd.read_file(os.path.join(PROC, src)).to_crs(4326)
+def simplify(src, name, fields, pct):
+    """Trim attributes, then let mapshaper simplify topology-aware."""
+    g = gpd.read_file(src).to_crs(4326)
     cols = [c for c in fields if c in g.columns]
     g = g[cols + ["geometry"]]
-    data = json.loads(g.to_json())
+    with tempfile.TemporaryDirectory() as td:
+        raw = os.path.join(td, "in.geojson")
+        simp = os.path.join(td, "out.geojson")
+        with open(raw, "w") as fh:
+            fh.write(g.to_json())
+        subprocess.run(
+            ["npx", "--yes", "mapshaper", raw,
+             "-simplify", pct, "keep-shapes",
+             "-o", simp, "format=geojson", "precision=0.00001"],
+            check=True, capture_output=True, text=True)
+        with open(simp) as fh:
+            data = json.load(fh)
     for f in data["features"]:
-        props = {k: tidy_value(v) for k, v in f["properties"].items() if k in cols}
-        f["properties"] = props
-        f["geometry"]["coordinates"] = round_coords(f["geometry"]["coordinates"])
+        p = f["properties"]
+        f["properties"] = {k: (round(v, 4) if isinstance(v, float) else v)
+                           for k, v in p.items() if k in cols}
     path = os.path.join(OUT, name)
     with open(path, "w") as fh:
         json.dump(data, fh, separators=(",", ":"))
     print(f"  {name}: {len(data['features'])} features, {os.path.getsize(path)/1e6:.2f} MB")
 
 
-print("building static layers…")
-write("peja.geojson", "peja.geojson", PEJA_FIELDS)
-write("dac.geojson", "dac.geojson", DAC_FIELDS)
-write("municipal.geojson", "municipal.geojson", MUNI_FIELDS)
-write("counties.geojson", "counties.geojson", CTY_FIELDS)
-write("boroughs.geojson", "boroughs.geojson", ["name", "geoid"])
+print("building static layers (topology-preserving)…")
+simplify(os.path.join(PROC, "peja.geojson"), "peja.geojson", PEJA_FIELDS, "12%")
+simplify(os.path.join(PROC, "dac.geojson"), "dac.geojson", DAC_FIELDS, "10%")
+simplify(os.path.join(PROC, "municipal.geojson"), "municipal.geojson", MUNI_FIELDS, "35%")
+simplify(os.path.join(PROC, "counties.geojson"), "counties.geojson", CTY_FIELDS, "60%")
+simplify(os.path.join(PROC, "boroughs.geojson"), "boroughs.geojson", ["name", "geoid"], "70%")
 
 with open(os.path.join(PROC, "stats.json")) as f:
     stats = json.load(f)

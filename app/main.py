@@ -209,6 +209,11 @@ def layer_file(name: str):
     if name not in allowed:
         raise HTTPException(404, "unknown layer")
     ext = "json" if name == "stats" else "geojson"
+    # prefer the topology-simplified build that the Pages deployment uses
+    for base in (os.path.join(BASE, "docs", "data"), PROC):
+        path = os.path.join(base, f"{name}.{ext}")
+        if os.path.exists(path):
+            return FileResponse(path, media_type="application/geo+json" if ext == "geojson" else "application/json")
     path = os.path.join(PROC, f"{name}.{ext}")
     if not os.path.exists(path):
         raise HTTPException(404, "layer not built")
