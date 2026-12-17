@@ -55,6 +55,12 @@ curl -L "https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_36_place_500k.zi
 | `GET /api/geocode?q=` | Census geocoder proxy |
 | `GET /api/layers/{peja\|dac\|counties\|municipal\|boroughs}` | GeoJSON for the map |
 
+## Geometry pipeline
+
+Raw census polygons are ~50 MB. `scripts/build_static.py` simplifies them with **mapshaper** (`-simplify N% keep-shapes`), not shapely, because shapely's `simplify()` thins each polygon independently — shared borders between adjacent census units then diverge and render as slivers and gaps at high zoom. mapshaper preserves shared arcs, so neighbouring units stay edge-matched. Coordinates are rounded inside the same pass (`precision=0.00001`, ~1 m), which is likewise topology-safe.
+
+`npx mapshaper` is required to rebuild the static layers.
+
 ## Limitations — read before relying on it
 
 1. **Different geographies.** PEJA is block-group level on 2010 boundaries; DAC is tract level on 2020 boundaries. A PEJA block group's "in DAC" flag is derived from its representative point falling inside a DAC tract polygon. Border cases are approximate.
