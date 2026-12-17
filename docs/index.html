@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>NYS PEJADAC Explorer</title>
+<meta name="description" content="Map-based lookup of New York State Potential Environmental Justice Areas (PEJA) and Disadvantaged Communities (DAC), and the gap between them." />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root{
+    --ink:#141a22; --muted:#5d6b7a; --line:#dfe5ec; --bg:#f6f8fa; --card:#fff;
+    --peja:#0d8f8a; --dac:#6a3d9a; --gap:#e8590c;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink)}
+  #app{display:flex;height:100%}
+  #side{width:390px;min-width:390px;background:var(--bg);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+  header{padding:16px 18px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+  h1{font-size:16px;margin:0 0 2px;letter-spacing:-.01em}
+  .sub{color:var(--muted);font-size:12px}
+  .stats{display:flex;gap:8px;margin-top:12px}
+  .stat{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  .stat b{display:block;font-size:17px;line-height:1.1}
+  .stat span{font-size:11px;color:var(--muted)}
+  .scroll{overflow-y:auto;padding:14px 18px 40px;flex:1}
+  .search{display:flex;gap:6px;margin-bottom:10px}
+  .search input{flex:1;padding:9px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;background:var(--card)}
+  .search button{padding:9px 13px;border:0;border-radius:8px;background:var(--ink);color:#fff;font-size:13px;cursor:pointer}
+  .hint{font-size:12px;color:var(--muted);margin:0 0 12px}
+  #geoResults{list-style:none;margin:0 0 10px;padding:0}
+  #geoResults li{background:var(--card);border:1px solid var(--line);border-radius:7px;padding:7px 10px;margin-bottom:5px;cursor:pointer;font-size:12.5px}
+  #geoResults li:hover{border-color:var(--ink)}
+  .layers{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px}
+  .layers h2{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+  .layers label{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:13px;cursor:pointer}
+  .sw{width:12px;height:12px;border-radius:3px;border:1px solid rgba(0,0,0,.2);flex:0 0 auto}
+  #result{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  #result .empty{padding:20px 16px;color:var(--muted);font-size:13px}
+  .rhead{padding:14px 16px;border-bottom:1px solid var(--line)}
+  .rhead .coords{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .rhead .place{font-size:15px;font-weight:600;margin:2px 0 0}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .chip{font-size:11px;font-weight:600;padding:3px 8px;border-radius:999px;border:1px solid}
+  .chip.yes{background:#e7f6f5;border-color:#a9dedb;color:#0a6f6b}
+  .chip.no{background:#f1f3f6;border-color:#dbe1e8;color:#63707f}
+  .chip.gap{background:#fdeee4;border-color:#f6c9a8;color:#b8430a}
+  .verdict{padding:12px 16px;font-size:13px;border-bottom:1px solid var(--line)}
+  .verdict.gap{background:#fff7f2}
+  .verdict.both{background:#f3fbfa}
+  .reason{padding:10px 16px;font-size:12.5px;color:var(--muted);border-bottom:1px solid var(--line)}
+  .facts{padding:6px 16px 14px}
+  .fact{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px dotted var(--line);font-size:12.5px}
+  .fact:last-child{border-bottom:0}
+  .fact span:first-child{color:var(--muted)}
+  .fact span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  .bars{padding:4px 16px 14px}
+  .bar{margin:8px 0}
+  .bar .lbl{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:3px}
+  .track{height:6px;background:#eef1f5;border-radius:3px;overflow:hidden}
+  .fill{height:100%;border-radius:3px;background:var(--dac)}
+  .fill.hot{background:var(--gap)}
+  h3.sec{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 6px}
+  footer{padding:10px 18px;border-top:1px solid var(--line);background:var(--card);font-size:10.5px;color:var(--muted);line-height:1.4}
+  #map{flex:1;background:#e9eef3}
+  .legend{background:rgba(255,255,255,.96);padding:10px 12px;border-radius:8px;box-shadow:0 1px 6px rgba(0,0,0,.15);font-size:12px;line-height:1.7}
+  .legend .row{display:flex;align-items:center;gap:7px}
+  .legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+  .badge{display:inline-block;font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:4px}
+  .badge.gap{background:#e8590c;color:#fff}
+  .badge.both{background:#0d8f8a;color:#fff}
+  #boot{position:fixed;inset:0;background:#f6f8fa;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:9999;font-size:13px;color:#5d6b7a}
+  #boot .bar2{width:220px;height:4px;background:#e4e9ef;border-radius:2px;overflow:hidden}
+  #boot .bar2 i{display:block;height:100%;width:30%;background:#141a22;transition:width .3s}
+</style>
+</head>
+<body>
+<div id="boot"><div>Loading New York State designation layers…</div><div class="bar2"><i id="bootbar"></i></div><div style="font-size:11px">9 MB of census geometry · first load only</div></div>
+<div id="app">
+  <div id="side">
+    <header>
+      <h1>NYS PEJADAC Explorer</h1>
+      <div class="sub">Potential Environmental Justice Areas vs. Disadvantaged Communities</div>
+      <div class="stats" id="stats"></div>
+    </header>
+    <div class="scroll">
+      <div class="search">
+        <input id="q" placeholder="Address, or click the map" autocomplete="off" />
+        <button id="go">Find</button>
+      </div>
+      <ul id="geoResults"></ul>
+      <p class="hint">Type a New York address, or click anywhere on the map to test a site.</p>
+
+      <div class="layers">
+        <h2>Layers</h2>
+        <label><input type="checkbox" id="lyr-peja" checked /><i class="sw" style="background:#0d8f8a"></i> PEJA — inside a DAC tract</label>
+        <label><input type="checkbox" id="lyr-gap" checked /><i class="sw" style="background:#e8590c"></i> PEJA — <b style="font-weight:600">not</b> in a DAC tract (gap)</label>
+        <label><input type="checkbox" id="lyr-dac" checked /><i class="sw" style="background:#6a3d9a;opacity:.55"></i> Disadvantaged Community tracts</label>
+        <label><input type="checkbox" id="lyr-muni" /><i class="sw" style="background:#fff;border-color:#9aa6b4"></i> Towns · cities · villages · hamlets</label>
+        <label><input type="checkbox" id="lyr-county" checked /><i class="sw" style="background:#fff;border-color:#6f7d8c"></i> Counties</label>
+        <label><input type="checkbox" id="lyr-boro" checked /><i class="sw" style="background:#fff;border-color:#141a22"></i> NYC boroughs</label>
+      </div>
+
+      <div id="result"><div class="empty">No site selected yet. Search an address or click the map.</div></div>
+
+      <h3 class="sec">Gap by county</h3>
+      <div id="gapTable" class="hint">Loading…</div>
+
+      <h3 class="sec">Why this exists</h3>
+      <p class="hint" style="margin:0">PEJA and DAC are different designations built on different geographies and different vintages: DEC's PEJA uses census block groups and 2014–2018 ACS data; the state's DAC list uses census tracts and the Climate Justice Working Group's composite. A site can be one and not the other — which decides program eligibility. This map shows where the two disagree.</p>
+    </div>
+    <footer>
+      PEJA: DEC 2020 update (2014–2018 ACS, 2010 block groups). DAC: NYS Final Disadvantaged Communities 2023. Boundaries: US Census TIGER 2023. Search by Nominatim/OpenStreetMap. Screener only — confirm against agency records.
+    </footer>
+  </div>
+  <div id="map"></div>
+</div>
+
+<script>
+/* ------------------------------------------------------------------ map */
+const map = L.map('map', {preferCanvas:true}).setView([43.0,-75.2], 7);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution:'&copy; OpenStreetMap contributors', maxZoom:19
+}).addTo(map);
+const COL = {peja:'#0d8f8a', dac:'#6a3d9a', gap:'#e8590c', county:'#6f7d8c', boro:'#141a22'};
+
+/* ------------------------------------------------------- geometry maths */
+function bboxOf(g){
+  let x0=180,y0=90,x1=-180,y1=-90;
+  const walk = c => {
+    if(typeof c[0]==='number'){ const [x,y]=c;
+      if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
+    else c.forEach(walk);
+  };
+  walk(g.coordinates);
+  return [x0,y0,x1,y1];
+}
+function inRing(x,y,ring){
+  let inside=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+    const xi=ring[i][0], yi=ring[i][1], xj=ring[j][0], yj=ring[j][1];
+    if(((yi>y)!==(yj>y)) && (x < (xj-xi)*(y-yi)/(yj-yi)+xi)) inside=!inside;
+  }
+  return inside;
+}
+function contains(f,x,y){
+  const b=f._bb;
+  if(x<b[0]||x>b[2]||y<b[1]||y>b[3]) return false;
+  const g=f.geometry;
+  if(g.type==='Polygon') return g.coordinates.some(r=>inRing(x,y,r));
+  if(g.type==='MultiPolygon') return g.coordinates.some(p=>p.some(r=>inRing(x,y,r)));
+  return false;
+}
+function prepare(fc){ (fc.features||[]).forEach(f=>{ f._bb = f.geometry ? bboxOf(f.geometry) : null; }); return fc; }
+
+/* ----------------------------------------------------------- data load */
+const DATA = {};
+const FILES = {peja:'data/peja.geojson', dac:'data/dac.geojson',
+               municipal:'data/municipal.geojson', counties:'data/counties.geojson',
+               boroughs:'data/boroughs.geojson'};
+let loadedCount = 0;
+const bootbar = document.getElementById('bootbar');
+async function load(){
+  const keys = Object.keys(FILES);
+  await Promise.all(keys.map(async k => {
+    const r = await fetch(FILES[k]);
+    DATA[k] = prepare(await r.json());
+    loadedCount++;
+    bootbar.style.width = (100*loadedCount/keys.length)+'%';
+  }));
+  const s = await (await fetch('data/stats.json')).json();
+  DATA.stats = s;
+  document.getElementById('boot').style.display='none';
+  renderStats(s);
+  buildLayers();
+}
+function find(fc,x,y){ if(!fc) return null;
+  for(const f of fc.features){ if(contains(f,x,y)) return f; } return null; }
+
+/* ------------------------------------------------------------- render */
+function chip(t,c){ return `<span class="chip ${c}">${t}</span>`; }
+function fact(k,v){ return (v===null||v===undefined||v==='')?'':`<div class="fact"><span>${k}</span><span>${v}</span></div>`; }
+const n2 = v => (v===null||v===undefined)?null:Math.round(v*10)/10;
+const ord = n => { n=Math.round(n); const s=['th','st','nd','rd'], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); };
+function bar(label,pct,hot){
+  if(pct===null||pct===undefined) return '';
+  const v=Math.max(0,Math.min(100,pct*100));
+  return `<div class="bar"><div class="lbl"><span>${label}</span><span>${ord(v)} pct</span></div>
+    <div class="track"><div class="fill ${hot?'hot':''}" style="width:${v}%"></div></div></div>`;
+}
+
+function lookup(x,y){
+  const pejaF = find(DATA.peja,x,y);
+  const dacF  = find(DATA.dac,x,y);
+  const muniF = find(DATA.municipal,x,y);
+  const ctF   = find(DATA.counties,x,y);
+  const boF   = find(DATA.boroughs,x,y);
+
+  const dacDesignated = !!(dacF && (dacF.properties.dac===true || dacF.properties.dac==='true'));
+  const p = dacF ? dacF.properties : null;
+  const q = pejaF ? pejaF.properties : null;
+
+  let status='neither', verdict='Neither a designated PEJA nor a Disadvantaged Community tract.';
+  if(pejaF && dacDesignated){ status='both'; verdict='Designated PEJA and Disadvantaged Community. Clears both location tests.'; }
+  else if(pejaF){ status='peja_only'; verdict='Designated PEJA but NOT a Disadvantaged Community tract. This is the gap case: environmental-justice qualified, DAC-qualified no. Programs that require DAC specifically will not accept this site.'; }
+  else if(dacDesignated){ status='dac_only'; verdict='Designated Disadvantaged Community but not a DEC PEJA block group.'; }
+
+  let reason=null;
+  if(status==='peja_only' && p && p.burden_score_percentile!=null && p.vulnerability_score_percentile!=null){
+    const b=p.burden_score_percentile, v=p.vulnerability_score_percentile;
+    const hb=b>=0.75, hv=v>=0.75;
+    let tail;
+    if(hb && !hv) tail="High environmental burden without enough socioeconomic vulnerability to clear the working group's DAC threshold — a heat-burdened, not-low-income profile.";
+    else if(hv && !hb) tail='Socioeconomically vulnerable but below the burden threshold — the inverse gap, where a community is poor but not scored as environmentally overburdened.';
+    else tail='Below the designation threshold on both axes, yet the block group is a PEJA on the minority criterion. The two designations measure different things at different geographies.';
+    reason=`Tract scores environmental burden ${ord(b*100)} percentile and vulnerability ${ord(v*100)} percentile. ` + tail;
+  }
+
+  const parts=[];
+  if(boF) parts.push('Borough of '+boF.properties.name);
+  else if(muniF) parts.push(muniF.properties.name);
+  if(ctF) parts.push(ctF.properties.name+' County');
+
+  let facts='';
+  if(p){
+    facts += fact('Census tract', p.tract);
+    facts += fact('Population', p.population_count ? Math.round(p.population_count).toLocaleString() : '');
+    facts += fact('Designation', p.dac_designation);
+    facts += fact('Low/mod income (&lt;80% AMI)', p.lmi_80_ami!=null ? n2(p.lmi_80_ami)+'%' : '');
+    const pc = v => v==null ? '' : ord(v*100)+' pct';
+    facts += fact('Latino share (rank)', pc(p.latino_percent));
+    facts += fact('Asian share (rank)', pc(p.asian_percent));
+    facts += fact('Limited English (rank)', pc(p.english_proficiency));
+    facts += fact('Rent burden (rank)', pc(p.rent_percent_income));
+  }
+  if(q){
+    facts += fact('PEJA block group', q.bg);
+    facts += fact('PEJA minority share', q.minority_pct!=null ? n2(q.minority_pct)+'%' : '');
+    facts += fact('PEJA poverty rate', q.poverty_rate!=null ? n2(q.poverty_rate)+'%' : '');
+  }
+  const bars = p ? (bar('Environmental burden', p.burden_score_percentile, (p.burden_score_percentile||0)>=.75)
+      + bar('Socioeconomic vulnerability', p.vulnerability_score_percentile, (p.vulnerability_score_percentile||0)>=.75)
+      + bar('Projected 2050 days above 90°F', p.days_above_90_degrees_2050, (p.days_above_90_degrees_2050||0)>=.75)
+      + bar('Low vegetative cover', p.low_vegetative_cover, (p.low_vegetative_cover||0)>=.75)) : '';
+
+  const cls = status==='peja_only'?'gap':(status==='both'?'both':'');
+  document.getElementById('result').innerHTML = `
+    <div class="rhead">
+      <div class="coords">${y.toFixed(6)}, ${x.toFixed(6)}</div>
+      <div class="place">${parts.join(' · ') || 'Unincorporated / no match'}</div>
+      <div class="chips">${pejaF?chip('PEJA ✓','yes'):chip('PEJA ✕','no')}${dacDesignated?chip('DAC ✓','yes'):chip('DAC ✕','no')}${status==='peja_only'?chip('GAP: PEJA not DAC','gap'):''}</div>
+    </div>
+    <div class="verdict ${cls}">${verdict}</div>
+    ${reason?`<div class="reason">${reason}</div>`:''}
+    ${bars?`<div class="bars"><h3 class="sec">Tract scorecard</h3>${bars}</div>`:''}
+    <div class="facts">${facts}</div>`;
+}
+
+let marker=null;
+function lookupAt(lat,lon){
+  if(marker) map.removeLayer(marker);
+  marker = L.circleMarker([lat,lon],{radius:7,color:'#141a22',weight:2,fillColor:'#fff',fillOpacity:1}).addTo(map);
+  lookup(lon,lat);
+}
+map.on('click', e=>lookupAt(e.latlng.lat, e.latlng.lng));
+
+/* ------------------------------------------------------------- layers */
+function stylePEJA(f){
+  const gap=f.properties.gap;
+  return {color: gap?COL.gap:COL.peja, weight:.7, opacity:.85, fillColor: gap?COL.gap:COL.peja, fillOpacity: gap?.45:.32};
+}
+const LAYERS={};
+function tip(f,kind){
+  const p=f.properties||{};
+  if(kind==='peja') return `<b>PEJA block group ${p.bg}</b>Minority ${n2(p.minority_pct)||'—'}% · poverty ${n2(p.poverty_rate)||'—'}%`+
+    (p.gap?'<span class="badge gap">GAP</span>':'<span class="badge both">IN DAC</span>');
+  if(kind==='dac') return `<b>Tract ${p.tract}</b>${p.city_town?p.city_town+', ':''}${p.county||''}<br>${(p.dac===true||p.dac==='true')?'Designated DAC':'Not a DAC'}`;
+  return `<b>${p.name||p.label||''}</b>${p.kind?'<br>'+p.kind:''}${p.county?'<br>'+p.county+' County':''}`;
+}
+function buildLayers(){
+  LAYERS.peja = L.geoJSON(DATA.peja,{style:stylePEJA,onEachFeature:(f,l)=>l.bindTooltip(tip(f,'peja'),{sticky:true})});
+  LAYERS.dac = L.geoJSON(DATA.dac,{
+    filter:f=>f.properties.dac===true||f.properties.dac==='true',
+    style:()=>({color:COL.dac,weight:.6,opacity:.6,fillColor:COL.dac,fillOpacity:.18}),
+    onEachFeature:(f,l)=>l.bindTooltip(tip(f,'dac'),{sticky:true})});
+  LAYERS.county = L.geoJSON(DATA.counties,{style:()=>({color:COL.county,weight:1.1,fill:false,opacity:.7}),
+    onEachFeature:(f,l)=>l.bindTooltip(tip(f,'cty'),{sticky:true})});
+  LAYERS.boro = L.geoJSON(DATA.boroughs,{style:()=>({color:COL.boro,weight:2.2,fill:false,opacity:.85}),
+    onEachFeature:(f,l)=>l.bindTooltip(tip(f,'boro'),{sticky:true})});
+  LAYERS.muni = L.geoJSON(DATA.municipal,{style:()=>({color:'#9aa6b4',weight:.7,fill:false,opacity:.8}),
+    onEachFeature:(f,l)=>l.bindTooltip(tip(f,'muni'),{sticky:true})});
+  sync();
+}
+function sync(){
+  const want={peja:document.getElementById('lyr-peja').checked,
+              gap:document.getElementById('lyr-gap').checked,
+              dac:document.getElementById('lyr-dac').checked,
+              muni:document.getElementById('lyr-muni').checked,
+              county:document.getElementById('lyr-county').checked,
+              boro:document.getElementById('lyr-boro').checked};
+  if(LAYERS.peja){
+    LAYERS.peja.setStyle(f=>{
+      const gap=f.properties.gap;
+      if(gap && !want.gap) return {opacity:0,fillOpacity:0};
+      if(!gap && !want.peja) return {opacity:0,fillOpacity:0};
+      return stylePEJA(f);
+    });
+    if((want.peja||want.gap) && !map.hasLayer(LAYERS.peja)) LAYERS.peja.addTo(map);
+    if(!want.peja && !want.gap) map.removeLayer(LAYERS.peja);
+  }
+  for(const k of ['dac','muni','county','boro']){
+    if(!LAYERS[k]) continue;
+    if(want[k] && !map.hasLayer(LAYERS[k])) LAYERS[k].addTo(map);
+    if(!want[k] && map.hasLayer(LAYERS[k])) map.removeLayer(LAYERS[k]);
+  }
+}
+['lyr-peja','lyr-gap','lyr-dac','lyr-muni','lyr-county','lyr-boro'].forEach(id=>
+  document.getElementById(id).addEventListener('change', sync));
+
+const legend = L.control({position:'bottomright'});
+legend.onAdd = () => {
+  const d=L.DomUtil.create('div','legend');
+  d.innerHTML=`<div class="row"><i style="background:${COL.peja}"></i>PEJA inside a DAC tract</div>
+   <div class="row"><i style="background:${COL.gap}"></i>PEJA outside any DAC tract</div>
+   <div class="row"><i style="background:${COL.dac};opacity:.45"></i>Disadvantaged Community tract</div>
+   <div class="row"><i style="background:#fff;border:1.5px solid ${COL.boro}"></i>NYC borough</div>`;
+  return d;
+};
+legend.addTo(map);
+L.control.scale({imperial:true}).addTo(map);
+
+/* ------------------------------------------------------------ geocode */
+async function doSearch(){
+  const q=document.getElementById('q').value.trim();
+  if(q.length<3) return;
+  const ul=document.getElementById('geoResults');
+  ul.innerHTML='<li>Searching…</li>';
+  try{
+    const url='https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=us'
+      +'&viewbox=-79.8,45.05,-71.8,40.47&bounded=1&q='+encodeURIComponent(q);
+    const r=await fetch(url,{headers:{'Accept':'application/json'}});
+    const d=await r.json();
+    if(!d.length){ ul.innerHTML='<li>No match in New York State.</li>'; return; }
+    ul.innerHTML='';
+    d.forEach(h=>{
+      const li=document.createElement('li');
+      li.textContent=h.display_name;
+      li.onclick=()=>{ ul.innerHTML=''; const lat=+h.lat, lon=+h.lon; map.setView([lat,lon],16); lookupAt(lat,lon); };
+      ul.appendChild(li);
+    });
+    if(d.length===1){ const lat=+d[0].lat, lon=+d[0].lon; map.setView([lat,lon],16); lookupAt(lat,lon); ul.innerHTML=''; }
+  }catch(e){ ul.innerHTML='<li>Search unavailable — click the map instead.</li>'; }
+}
+document.getElementById('go').onclick=doSearch;
+document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch();});
+
+/* -------------------------------------------------------------- stats */
+function renderStats(s){
+  document.getElementById('stats').innerHTML=`
+    <div class="stat"><b>${s.dac_tracts_designated.toLocaleString()}</b><span>DAC tracts</span></div>
+    <div class="stat"><b>${s.peja_blockgroups_total.toLocaleString()}</b><span>PEJA block groups</span></div>
+    <div class="stat"><b style="color:${COL.gap}">${s.peja_not_in_dac_tract.toLocaleString()}</b><span>PEJA outside DAC</span></div>`;
+  if(s.gap_by_county){
+    const rows=s.gap_by_county.slice(0,10).map(r=>{
+      const pct=r.peja?Math.round(100*r.gap/r.peja):0;
+      return `<div class="fact"><span>${r.county}</span><span>${r.gap.toLocaleString()} <span style="color:var(--muted)">of ${r.peja.toLocaleString()} (${pct}%)</span></span></div>`;
+    }).join('');
+    document.getElementById('gapTable').innerHTML=
+      `<div style="margin-bottom:6px">PEJA block groups outside any DAC tract, by county:</div>${rows}`;
+  }
+}
+window.__app = {map, lookupAt, lookup};
+load();
+</script>
+</body>
+</html>
